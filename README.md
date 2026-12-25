@@ -19,7 +19,7 @@ Real-time PC system audio streaming and live Indian-language translation over lo
 
 1. Clone this repository:
    ```bash
-   git clone https://github.com/<your-username>/QuietCast.git
+   git clone https://github.com/amitdivyanshoutlook/QuietCast.git
    cd QuietCast
    ```
 
