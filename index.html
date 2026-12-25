@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>QuietCast Live Translator</title>
+  <style>
+    :root {
+      --bg: #0b1120; --card: #162032; --surface: #0f172a;
+      --border: #2a3a52; --accent: #38bdf8; --hi: #a78bfa;
+      --ok: #22c55e; --warn: #f59e0b; --danger: #ef4444;
+      --text: #f8fafc; --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: var(--bg); color: var(--text); padding: 16px;
+    }
+    .card {
+      width: 100%; max-width: 420px; background: var(--card); border-radius: 22px;
+      padding: 24px 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      border: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    .header { text-align: center; margin-bottom: 16px; }
+    h1 { margin: 0 0 4px; font-size: 1.45rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 0.85rem; }
+    .badge-wrap { text-align: center; margin-bottom: 18px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px;
+      border-radius: 999px; font-size: 0.78rem; font-weight: 600;
+      background: rgba(148, 163, 184, 0.14); color: var(--muted);
+    }
+    .badge::before {
+      content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+    }
+    .badge.live { background: rgba(34, 197, 94, 0.16); color: var(--ok); }
+    .badge.warn { background: rgba(245, 158, 11, 0.16); color: var(--warn); }
+    .badge.err { background: rgba(239, 68, 68, 0.16); color: var(--danger); }
+
+    .modes { display: flex; gap: 8px; margin-bottom: 16px; }
+    .mode-btn {
+      flex: 1; padding: 11px 8px; border-radius: 12px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); font-size: 0.86rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .mode-btn.active { background: rgba(56, 189, 248, 0.15); border-color: var(--accent); color: var(--accent); }
+    .mode-btn.active.translate { background: rgba(167, 139, 250, 0.16); border-color: var(--hi); color: var(--hi); }
+
+    .lang-panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px; margin-bottom: 16px; display: none;
+    }
+    .lang-panel.show { display: block; }
+    .lang-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: end; }
+    .lang-field label {
+      display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--muted); margin-bottom: 5px; font-weight: 600;
+    }
+    select {
+      width: 100%; padding: 10px 8px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 0.88rem; outline: none;
+    }
+    select:focus { border-color: var(--hi); }
+    .swap-btn {
+      height: 38px; width: 36px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 1rem; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .swap-btn:active { transform: scale(0.94); }
+
+    button#toggleBtn {
+      width: 100%; padding: 15px; border: none; border-radius: 14px; font-size: 1.02rem;
+      font-weight: 700; cursor: pointer; background: var(--accent); color: #0f172a;
+      transition: transform 0.1s ease, background 0.15s ease;
+    }
+    button#toggleBtn:active { transform: scale(0.98); }
+    button#toggleBtn.stop { background: var(--danger); color: #fff; }
+
+    .control { margin-top: 18px; }
+    .control label {
+      display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); margin-bottom: 6px;
+    }
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+
+    .captions {
+      margin-top: 16px; padding: 12px 14px; border-radius: 14px;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
+      min-height: 82px; font-size: 0.9rem; line-height: 1.45; display: none;
+    }
+    .captions.show { display: block; }
+    .cap-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 2px; }
+    .cap-tgt { color: var(--text); font-weight: 600; margin-bottom: 8px; }
+    .cap-src { color: var(--muted); font-size: 0.8rem; }
+
+    .hint { margin-top: 14px; text-align: center; font-size: 0.75rem; color: var(--muted); line-height: 1.4; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="header">
+      <h1>QuietCast</h1>
+      <div class="sub">Live PC Audio &amp; Indian Language Dubbing</div>
+    </div>
+
+    <div class="badge-wrap">
+      <div id="statusBadge" class="badge">Disconnected</div>
+    </div>
+
+    <div class="modes">
+      <button class="mode-btn" data-mode="raw">Original Audio</button>
+      <button class="mode-btn active translate" data-mode="translate">Live Translate</button>
+    </div>
+
+    <div id="langPanel" class="lang-panel show">
+      <div class="lang-row">
+        <div class="lang-field">
+          <label for="srcLang">PC Video Language</label>
+          <select id="srcLang"></select>
+        </div>
+        <button id="swapBtn" class="swap-btn" title="Swap languages" aria-label="Swap languages">&#8644;</button>
+        <div class="lang-field">
+          <label for="tgtLang">Phone Audio Language</label>
+          <select id="tgtLang"></select>
+        </div>
+      </div>
+    </div>
+
+    <button id="toggleBtn">Tap to Listen</button>
+
+    <div class="control">
+      <label><span>Volume</span><span id="volVal">100%</span></label>
+      <input id="volSlider" type="range" min="0" max="150" value="100" />
+    </div>
+
+    <div id="captionsBox" class="captions show">
+      <div id="tgtLabel" class="cap-label">Translated</div>
+      <div id="capTgt" class="cap-tgt">Tap Listen to begin live translation...</div>
+      <div id="srcLabel" class="cap-label">Source</div>
+      <div id="capSrc" class="cap-src"></div>
+    </div>
+
+    <div class="hint">Raise your phone's <b>Media</b> volume and keep this screen open.</div>
+  </div>
+
+  <script>
+    const FALLBACK_LANGS = {
+      source: [
+        { code: "auto", name: "Auto Detect", native: "Auto" },
+        { code: "en", name: "English", native: "English" },
+        { code: "hi", name: "Hindi", native: "हिन्दी" },
+        { code: "es", name: "Spanish", native: "Español" },
+        { code: "fr", name: "French", native: "Français" },
+        { code: "ja", name: "Japanese", native: "日本語" }
+      ],
+      target: [
+        { code: "en", name: "English", native: "English" },
+        { code: "hi", name: "Hindi", native: "हिन्दी" },
+        { code: "hinglish", name: "Hinglish", native: "Hinglish (Mix)" },
+        { code: "bn", name: "Bengali", native: "বাংলা" },
+        { code: "gu", name: "Gujarati", native: "ગુજરાતી" },
+        { code: "kn", name: "Kannada", native: "ಕನ್ನಡ" },
+        { code: "ml", name: "Malayalam", native: "മലയാളം" },
+        { code: "mr", name: "Marathi", native: "मराठी" },
+        { code: "pa", name: "Punjabi", native: "ਪੰਜਾਬੀ" },
+        { code: "ta", name: "Tamil", native: "தமிழ்" },
+        { code: "te", name: "Telugu", native: "తెలుగు" },
+        { code: "ur", name: "Urdu", native: "اردو" }
+      ]
+    };
+
+    let mode = localStorage.getItem("qc_mode") || "translate";
+    let srcCode = localStorage.getItem("qc_src") || "en";
+    let tgtCode = localStorage.getItem("qc_tgt") || "hi";
+
+    let ws = null;
+    let audioCtx = null;
+    let gainNode = null;
+    let wakeLock = null;
+    let sampleRate = 48000;
+    let channels = 2;
+    let nextPlayTime = 0;
+    let isListening = false;
+    let packetCount = 0;
+
+    const btn = document.getElementById("toggleBtn");
+    const badge = document.getElementById("statusBadge");
+    const volSlider = document.getElementById("volSlider");
+    const volVal = document.getElementById("volVal");
+    const langPanel = document.getElementById("langPanel");
+    const srcSelect = document.getElementById("srcLang");
+    const tgtSelect = document.getElementById("tgtLang");
+    const swapBtn = document.getElementById("swapBtn");
+    const captionsBox = document.getElementById("captionsBox");
+    const capTgt = document.getElementById("capTgt");
+    const capSrc = document.getElementById("capSrc");
+    const tgtLabel = document.getElementById("tgtLabel");
+    const srcLabel = document.getElementById("srcLabel");
+
+    function setBadge(text, state = "") {
+      badge.textContent = text;
+      badge.className = "badge" + (state ? " " + state : "");
+    }
+
+    function updateCaptionLabels() {
+      const sOpt = srcSelect.options[srcSelect.selectedIndex];
+      const tOpt = tgtSelect.options[tgtSelect.selectedIndex];
+      srcLabel.textContent = sOpt ? `Source (${sOpt.dataset.name})` : "Source";
+      tgtLabel.textContent = tOpt ? `Target (${tOpt.dataset.name})` : "Target";
+    }
+
+    function populateSelect(el, items, selected) {
+      el.innerHTML = "";
+      for (const item of items) {
+        const opt = document.createElement("option");
+        opt.value = item.code;
+        opt.dataset.name = item.name;
+        opt.textContent = item.native !== item.name ? `${item.name} (${item.native})` : item.name;
+        if (item.code === selected) opt.selected = true;
+        el.appendChild(opt);
+      }
+    }
+
+    async function loadLanguages() {
+      let data = FALLBACK_LANGS;
+      try {
+        const res = await fetch("/api/languages");
+        if (res.ok) data = await res.json();
+      } catch (_) {}
+      populateSelect(srcSelect, data.source, srcCode);
+      populateSelect(tgtSelect, data.target, tgtCode);
+      srcCode = srcSelect.value;
+      tgtCode = tgtSelect.value;
+      updateCaptionLabels();
+    }
+
+    function applyModeUI() {
+      document.querySelectorAll(".mode-btn").forEach((m) => {
+        const active = m.dataset.mode === mode;
+        m.classList.toggle("active", active);
+        m.classList.toggle("translate", active && mode === "translate");
+      });
+      langPanel.classList.toggle("show", mode === "translate");
+      captionsBox.classList.toggle("show", mode === "translate");
+    }
+
+    volSlider.addEventListener("input", () => {
+      const v = Number(volSlider.value);
+      volVal.textContent = v + "%";
+      if (gainNode) gainNode.gain.value = v / 100;
+    });
+
+    document.querySelectorAll(".mode-btn").forEach((m) => {
+      m.addEventListener("click", () => {
+        const nextMode = m.dataset.mode;
+        if (nextMode === mode) return;
+        mode = nextMode;
+        localStorage.setItem("qc_mode", mode);
+        applyModeUI();
+        if (isListening) restart();
+      });
+    });
+
+    srcSelect.addEventListener("change", () => {
+      srcCode = srcSelect.value;
+      localStorage.setItem("qc_src", srcCode);
+      updateCaptionLabels();
+      if (isListening && mode === "translate") restart();
+    });
+
+    tgtSelect.addEventListener("change", () => {
+      tgtCode = tgtSelect.value;
+      localStorage.setItem("qc_tgt", tgtCode);
+      updateCaptionLabels();
+      if (isListening && mode === "translate") restart();
+    });
+
+    swapBtn.addEventListener("click", () => {
+      if (srcCode === "auto") return;
+      const oldSrc = srcCode;
+      const oldTgt = tgtCode;
+      const canSetSrc = [...srcSelect.options].some((o) => o.value === oldTgt);
+      const canSetTgt = [...tgtSelect.options].some((o) => o.value === oldSrc);
+      if (!canSetSrc || !canSetTgt) return;
+      srcCode = oldTgt;
+      tgtCode = oldSrc;
+      srcSelect.value = srcCode;
+      tgtSelect.value = tgtCode;
+      localStorage.setItem("qc_src", srcCode);
+      localStorage.setItem("qc_tgt", tgtCode);
+      updateCaptionLabels();
+      if (isListening && mode === "translate") restart();
+    });
+
+    async function requestWakeLock() {
+      if ("wakeLock" in navigator) {
+        try { wakeLock = await navigator.wakeLock.request("screen"); } catch (_) {}
+      }
+    }
+
+    function playPCMChunk(arrayBuffer) {
+      if (!audioCtx || !gainNode) return;
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+
+      const int16 = new Int16Array(arrayBuffer);
+      const frameCount = Math.floor(int16.length / channels);
+      if (frameCount <= 0) return;
+
+      const audioBuffer = audioCtx.createBuffer(channels, frameCount, sampleRate);
+      for (let ch = 0; ch < channels; ch++) {
+        const channelData = audioBuffer.getChannelData(ch);
+        for (let i = 0; i < frameCount; i++) {
+          channelData[i] = int16[i * channels + ch] / 32768.0;
+        }
+      }
+
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioBuffer;
+      src.connect(gainNode);
+
+      const now = audioCtx.currentTime;
+      if (nextPlayTime < now || nextPlayTime - now > 0.3) {
+        nextPlayTime = now + 0.05;
+      }
+      src.start(nextPlayTime);
+      nextPlayTime += audioBuffer.duration;
+    }
+
+    async function start() {
+      packetCount = 0;
+      capSrc.textContent = "";
+      capTgt.textContent = mode === "translate" ? "Connecting to Gemini Live..." : "";
+
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      await audioCtx.resume();
+      if (!gainNode) {
+        gainNode = audioCtx.createGain();
+        gainNode.connect(audioCtx.destination);
+      }
+      gainNode.gain.value = Number(volSlider.value) / 100;
+      nextPlayTime = 0;
+
+      const proto = location.protocol === "https:" ? "wss://" : "ws://";
+      const path =
+        mode === "translate"
+          ? `/audio-live?source=${encodeURIComponent(srcCode)}&target=${encodeURIComponent(tgtCode)}`
+          : "/audio";
+
+      ws = new WebSocket(`${proto}${location.host}${path}`);
+      ws.binaryType = "arraybuffer";
+
+      ws.onopen = () => {
+        isListening = true;
+        btn.textContent = "Stop Listening";
+        btn.classList.add("stop");
+        setBadge(mode === "translate" ? "Connecting..." : "Live • Original", mode === "translate" ? "warn" : "live");
+        requestWakeLock();
+      };
+
+      ws.onmessage = (ev) => {
+        if (typeof ev.data === "string") {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === "config") {
+            sampleRate = msg.rate;
+            channels = msg.channels;
+          } else if (msg.type === "src") {
+            capSrc.textContent = msg.text;
+          } else if (msg.type === "tgt") {
+            capTgt.textContent = msg.text;
+          } else if (msg.type === "status") {
+            capTgt.textContent = msg.text;
+            setBadge(msg.text === "Live" ? `Live • ${srcCode.toUpperCase()}→${tgtCode.toUpperCase()}` : msg.text, msg.text === "Live" ? "live" : "warn");
+          } else if (msg.type === "error") {
+            capTgt.textContent = msg.text;
+            setBadge("Error", "err");
+          }
+        } else {
+          packetCount++;
+          if (packetCount % 20 === 1) {
+            const label = mode === "translate" ? `${srcCode.toUpperCase()}→${tgtCode.toUpperCase()}` : "Original";
+            setBadge(`Live • ${label}`, "live");
+          }
+          playPCMChunk(ev.data);
+        }
+      };
+
+      ws.onclose = stop;
+      ws.onerror = () => setBadge("Connection error", "err");
+    }
+
+    function stop() {
+      isListening = false;
+      if (ws) { ws.onclose = null; ws.close(); ws = null; }
+      if (wakeLock) { wakeLock.release(); wakeLock = null; }
+      btn.textContent = "Tap to Listen";
+      btn.classList.remove("stop");
+      setBadge("Disconnected");
+    }
+
+    function restart() {
+      stop();
+      setTimeout(start, 20);
+    }
+
+    btn.addEventListener("click", () => (isListening ? stop() : start()));
+
+    applyModeUI();
+    loadLanguages();
+  </script>
+</body>
+</html>
